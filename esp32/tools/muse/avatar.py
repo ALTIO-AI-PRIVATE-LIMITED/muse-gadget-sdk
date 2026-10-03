@@ -65,6 +65,7 @@ BOARDS = {
     "Seeed SenseCAP Watcher": "watcher",
     "M5Stack StickS3": "sticks3",
     "M5Stack StickC Plus2": "plus2",
+    "CGotchi": "gotchi",
 }
 CHAT_BOARDS = ("s3", "s3n", "aipi", "sticks3", "watcher")
 

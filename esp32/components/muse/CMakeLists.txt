@@ -75,6 +75,8 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "boards/board_m5stack_sticks3.c")
     elseif(CONFIG_MUSE_BOARD_M5STACK_STICKC_PLUS2)
         list(APPEND srcs "boards/board_m5stack_stickc_plus2.c")
+    elseif(CONFIG_MUSE_BOARD_CHEEKO_GOTCHI)
+        list(APPEND srcs "boards/board_cheeko_gotchi.c")
     endif()
 elseif(CONFIG_HOMEHUB_VOICE)
     # The Voice PE board uses just the Hatch voice session; the project's main/
