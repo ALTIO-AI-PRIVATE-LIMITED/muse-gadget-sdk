@@ -43,6 +43,14 @@
 #define LIST_W 330
 #define LIST_TOP 84
 #define ROW_H 58
+/* A short rectangle (the CGotchi's 296x240) moves the title and list up and
+ * narrows the list to the screen. */
+#define SHORT_LIST_TOP 40
+
+static bool short_screen(void)
+{
+    return !muse_board->round && muse_board->height < 300;
+}
 #define MAX_APS 12
 
 #define COLOR_TEXT 0xf2efff
@@ -183,7 +191,7 @@ static lv_obj_t *back_button(lv_obj_t *p)
     lv_obj_t *b = lv_button_create(p);
     lv_obj_remove_style_all(b);
     lv_obj_set_size(b, 56, 48);
-    lv_obj_align(b, LV_ALIGN_TOP_MID, -112, 28);
+    lv_obj_align(b, LV_ALIGN_TOP_MID, -112, short_screen() ? 0 : 28);
     lv_obj_add_event_cb(b, on_back, LV_EVENT_CLICKED, NULL);
     lv_obj_t *arrow = label(b, &lv_font_montserrat_20, COLOR_ACCENT, LV_SYMBOL_LEFT);
     lv_obj_center(arrow);
@@ -202,7 +210,7 @@ static lv_obj_t *page(lv_obj_t *tile, const char *title, bool back, lv_obj_t **l
 
     lv_obj_t *t = label(p, &lv_font_unscii_16, COLOR_ACCENT, title);
     lv_obj_set_style_text_letter_space(t, 2, 0);
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 44);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, short_screen() ? 16 : 44);
 
     if (back) {
         back_button(p);
@@ -210,8 +218,9 @@ static lv_obj_t *page(lv_obj_t *tile, const char *title, bool back, lv_obj_t **l
 
     lv_obj_t *list = lv_obj_create(p);
     lv_obj_remove_style_all(list);
-    lv_obj_set_size(list, LIST_W, muse_board->height - LIST_TOP);
-    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, LIST_TOP);
+    int top = short_screen() ? SHORT_LIST_TOP : LIST_TOP;
+    lv_obj_set_size(list, LV_MIN(LIST_W, muse_board->width - 16), muse_board->height - top);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, top);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(list, 10, 0);
@@ -418,6 +427,26 @@ static int text_y(int y)
     return muse_board->height / 2 + text_px(y - 233);
 }
 
+/* On a short screen: the field across it under the title, the keyboard below. */
+#define SHORT_FIELD_Y 40
+#define SHORT_FIELD_H 36
+#define SHORT_KB_Y 82
+
+static int field_w(void)
+{
+    return short_screen() ? muse_board->width - 16 : text_px(300);
+}
+
+static int field_y(void)
+{
+    return short_screen() ? SHORT_FIELD_Y : text_y(76);
+}
+
+static int field_h(void)
+{
+    return short_screen() ? SHORT_FIELD_H : text_px(48);
+}
+
 static void close_text(void)
 {
     lv_textarea_set_text(s_text_ta, "");   /* don't leave secrets in the widget */
@@ -456,10 +485,10 @@ static void on_text_show(lv_event_t *e)
 /* Beside the keyboard's field, a button to show a password. */
 static void fit_show_button(bool password)
 {
-    int w = text_px(300), show_w = 70, gap = 8;
+    int w = field_w(), show_w = 70, gap = 8;
     lv_obj_set_width(s_text_ta, password ? w - show_w - gap : w);
-    lv_obj_align(s_text_ta, LV_ALIGN_TOP_MID, password ? -(show_w + gap) / 2 : 0, text_y(76));
-    lv_obj_align(s_text_show, LV_ALIGN_TOP_MID, (w - show_w) / 2, text_y(76));
+    lv_obj_align(s_text_ta, LV_ALIGN_TOP_MID, password ? -(show_w + gap) / 2 : 0, field_y());
+    lv_obj_align(s_text_show, LV_ALIGN_TOP_MID, (w - show_w) / 2, field_y());
     lv_label_set_text(lv_obj_get_child(s_text_show, 0), "Show");
     if (password) {
         lv_obj_remove_flag(s_text_show, LV_OBJ_FLAG_HIDDEN);
@@ -472,7 +501,7 @@ static void build_keyboard(void)
 {
     s_text_show = lv_button_create(s_text);
     lv_obj_remove_style_all(s_text_show);
-    lv_obj_set_size(s_text_show, 70, text_px(48));
+    lv_obj_set_size(s_text_show, 70, field_h());
     lv_obj_set_style_radius(s_text_show, 14, 0);
     lv_obj_set_style_bg_opa(s_text_show, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_text_show, lv_color_hex(COLOR_CARD), 0);
@@ -481,7 +510,7 @@ static void build_keyboard(void)
 
     /* Inside the circle, or across the rest of the screen. */
     s_text_kb = lv_keyboard_create(s_text);
-    int y = text_y(136);
+    int y = short_screen() ? SHORT_KB_Y : text_y(136);
     if (muse_board->round) {
         lv_obj_set_size(s_text_kb, text_px(384), text_px(206));
     } else {
@@ -519,14 +548,14 @@ static void build_text_page(lv_obj_t *tile)
     lv_obj_set_width(s_text_title, 150);
     lv_obj_set_style_text_align(s_text_title, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(s_text_title, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_align(s_text_title, LV_ALIGN_TOP_MID, 0, 40);
+    lv_obj_align(s_text_title, LV_ALIGN_TOP_MID, 0, short_screen() ? 12 : 40);
 
     const lv_font_t *font = &lv_font_montserrat_20;
-    int h = text_px(48), border = 2;
+    int h = field_h(), border = 2;
     int pad = (h - 2 * border - lv_font_get_line_height(font)) / 2;
     s_text_ta = lv_textarea_create(s_text);
     lv_textarea_set_one_line(s_text_ta, true);
-    lv_obj_set_size(s_text_ta, text_px(300), h);
+    lv_obj_set_size(s_text_ta, field_w(), h);
     lv_obj_set_style_text_font(s_text_ta, font, 0);
     lv_obj_set_style_pad_ver(s_text_ta, pad > 0 ? pad : 0, 0);
     lv_obj_set_style_pad_hor(s_text_ta, 14, 0);
@@ -538,7 +567,7 @@ static void build_text_page(lv_obj_t *tile)
     lv_obj_set_style_text_font(s_text_ta, &lv_font_montserrat_16, LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_text_color(s_text_ta, lv_color_hex(COLOR_DIM), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_add_state(s_text_ta, LV_STATE_FOCUSED);
-    lv_obj_align(s_text_ta, LV_ALIGN_TOP_MID, 0, text_y(76));
+    lv_obj_align(s_text_ta, LV_ALIGN_TOP_MID, 0, field_y());
 
     /* A full keyboard's keys are too small to hit on a screen under 2". */
     if (muse_board->diagonal_in >= 2.0f) {

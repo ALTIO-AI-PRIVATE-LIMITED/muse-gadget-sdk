@@ -499,7 +499,7 @@ static void align_on_bar(lv_obj_t *l, lv_align_t icon, int pad)
 
 void muse_menu_build(lv_obj_t *parent, int w, int h)
 {
-    bool small = h < 200 || w < 200;
+    bool small = h < 200 || w < 200 || (!muse_board->round && h < 300);
     const lv_font_t *font = small ? FONT_COMPACT : &lv_font_montserrat_20;
     const lv_font_t *fine = small ? &lv_font_unscii_8 : &lv_font_unscii_16;
     int pad = small ? 2 : 8;

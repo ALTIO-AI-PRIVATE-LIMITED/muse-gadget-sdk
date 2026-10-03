@@ -879,7 +879,8 @@ static void build_screen(void)
         lv_obj_set_style_bg_color(s_caption_lbl, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(s_caption_lbl, LV_OPA_70, 0);
         lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_align(s_caption_lbl, LV_ALIGN_BOTTOM_MID, 0, s_tall ? -30 : -3);
+        /* Above the page dots on a touch screen. */
+        lv_obj_align(s_caption_lbl, LV_ALIGN_BOTTOM_MID, 0, s_tall ? -30 : muse_board->touch ? -24 : -3);
 
         s_bar = lv_obj_create(face);
         lv_obj_remove_style_all(s_bar);
@@ -1488,7 +1489,9 @@ esp_err_t muse_ui_start(void)
 {
     s_w = muse_board->width;
     s_h = muse_board->height;
-    s_small = s_h < 200 || s_w < 200;
+    /* The full layout is drawn for a screen about 466 px tall; a shorter
+     * rectangle (the CGotchi's 296x240) gets the compact one. */
+    s_small = s_h < 200 || s_w < 200 || (!muse_board->round && s_h < 300);
     s_tall = s_small && s_h >= s_w + 64;
     /* Small screens keep room for the status line and button icons. A narrow
      * one is as wide as Muse gets, in whole pixels. */
