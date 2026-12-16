@@ -15,6 +15,7 @@
  */
 
 #include "muse_ui.h"
+#include "muse_input.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -513,6 +514,31 @@ static void on_speaker_event(lv_event_t *e)
     }
 }
 
+/* Touch and hold the face to talk, release to send (boards whose keys are
+ * volume keys). A hold rather than a press, so a swipe to settings doesn't. */
+static bool s_touch_talking;
+
+static void on_face_talk(lv_event_t *e)
+{
+    switch (lv_event_get_code(e)) {
+    case LV_EVENT_LONG_PRESSED:
+        if (lv_tileview_get_tile_active(s_tv) == s_face && !muse_menu_is_open()) {
+            s_touch_talking = true;
+            muse_input_touch_talk(true);
+        }
+        break;
+    case LV_EVENT_RELEASED:
+    case LV_EVENT_PRESS_LOST:
+        if (s_touch_talking) {
+            s_touch_talking = false;
+            muse_input_touch_talk(false);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 /* Upper left by the status icons, where a thumb finds it without covering the reply. */
 static void build_speaker(lv_obj_t *face, int x, int y)
 {
@@ -786,6 +812,11 @@ static void build_screen(void)
         /* It never scrolls, but LVGL would size its scrollbars from all its
          * children every time it draws any part of it. */
         lv_obj_set_scrollbar_mode(s_face, LV_SCROLLBAR_MODE_OFF);
+#ifdef CONFIG_MUSE_BOARD_CHEEKO_GOTCHI
+        lv_obj_add_event_cb(s_face, on_face_talk, LV_EVENT_LONG_PRESSED, NULL);
+        lv_obj_add_event_cb(s_face, on_face_talk, LV_EVENT_RELEASED, NULL);
+        lv_obj_add_event_cb(s_face, on_face_talk, LV_EVENT_PRESS_LOST, NULL);
+#endif
         s_settings = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_LEFT);
         face = s_face;
     }

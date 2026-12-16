@@ -73,14 +73,15 @@ static const char *TAG = "board";
 #define I2S_DIN GPIO_NUM_7         /* from the ES7210 */
 #define PA_EN GPIO_NUM_4           /* NS4150B, active high */
 
-#define TALK_GPIO GPIO_NUM_40      /* Vol+, active low */
+#define VOL_UP_GPIO GPIO_NUM_40    /* Vol+, active low */
+#define VOL_DOWN_GPIO GPIO_NUM_39  /* Vol-, active low */
 #define AUX_GPIO GPIO_NUM_3        /* middle key, also powers the board on; active high */
 #define POWER_OFF GPIO_NUM_2       /* high cuts the power on battery */
 
 static i2c_master_bus_handle_t s_i2c;
 static i2c_master_dev_handle_t s_tp;
 static esp_lcd_panel_handle_t s_panel;
-static muse_gpio_button_t s_talk, s_aux;
+static muse_gpio_button_t s_vol_up, s_vol_down, s_aux;
 
 static esp_err_t init(void)
 {
@@ -100,7 +101,8 @@ static esp_err_t init(void)
         .flags.enable_internal_pullup = true,
     };
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&i2c_cfg, &s_i2c), TAG, "i2c");
-    ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_talk, TALK_GPIO), TAG, "talk button");
+    ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_vol_up, VOL_UP_GPIO), TAG, "vol+ button");
+    ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_vol_down, VOL_DOWN_GPIO), TAG, "vol- button");
     ESP_RETURN_ON_ERROR(muse_gpio_button_init_high(&s_aux, AUX_GPIO), TAG, "aux button");
     /* The middle key is held at boot to power on; don't count that as a press. */
     s_aux.pressed = gpio_get_level(AUX_GPIO) == 1;
@@ -474,12 +476,20 @@ static void set_mic_gain(esp_codec_dev_handle_t mic, int db)
 
 static unsigned poll_buttons(void)
 {
-    return muse_gpio_button_poll(&s_talk) | muse_gpio_button_poll(&s_aux) << 2;
+    /* Vol+ and Vol- set the volume; holding the screen talks (muse_ui). */
+    unsigned ev = 0;
+    if (muse_gpio_button_poll(&s_vol_up) & MUSE_BTN_TALK_PRESS) {
+        ev |= MUSE_BTN_VOL_UP;
+    }
+    if (muse_gpio_button_poll(&s_vol_down) & MUSE_BTN_TALK_PRESS) {
+        ev |= MUSE_BTN_VOL_DOWN;
+    }
+    return ev | muse_gpio_button_poll(&s_aux) << 2;
 }
 
 static void wait_buttons(int timeout_ms)
 {
-    muse_gpio_buttons_wait((muse_gpio_button_t *const[]){ &s_talk, &s_aux }, 2, timeout_ms);
+    muse_gpio_buttons_wait((muse_gpio_button_t *const[]){ &s_vol_up, &s_vol_down, &s_aux }, 3, timeout_ms);
 }
 
 static esp_err_t power_off(void)
@@ -509,7 +519,7 @@ static const muse_board_t s_board = {
     .round = false,
     .touch = true,
     .diagonal_in = 2.01f,
-    .talk_button = "vol+",
+    .talk_button = "vol+",      /* confirms pairing; talking is touch and hold */
     .aux_button = "middle",
     /* Held landscape, the three keys sit along the top edge: Vol-, middle, Vol+. */
     .talk_hint = { LV_ALIGN_TOP_RIGHT, -16, 4 },

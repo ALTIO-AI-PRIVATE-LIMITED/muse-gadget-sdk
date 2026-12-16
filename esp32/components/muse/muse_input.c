@@ -16,6 +16,8 @@
 
 #include "muse_input.h"
 
+#include <stdatomic.h>
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -365,6 +367,25 @@ static bool update_wifi_nap(TickType_t now, bool paused)
     return napping;
 }
 
+static atomic_uint s_touch_ev;
+
+void muse_input_touch_talk(bool down)
+{
+    atomic_fetch_or(&s_touch_ev, down ? MUSE_BTN_TALK_PRESS : MUSE_BTN_TALK_RELEASE);
+}
+
+#define VOL_STEP 10
+
+static void volume_key(int dir)
+{
+    muse_state_poke();
+    int v = muse_settings_volume() + dir * VOL_STEP;
+    v = v < 0 ? 0 : v > 100 ? 100 : v;
+    muse_settings_set_volume(v);
+    ESP_LOGI(TAG, "volume %d", v);
+    muse_state_set_caption("VOLUME %d", v);
+}
+
 static void input_task(void *arg)
 {
     (void)arg;
@@ -375,6 +396,17 @@ static void input_task(void *arg)
 
     for (;;) {
         unsigned ev = muse_board->poll_buttons();
+        /* A volume-up press confirms a Muse app pairing, as the talk key would. */
+        if ((ev & MUSE_BTN_VOL_UP) && muse_link_state() == MUSE_LINK_CONFIRM) {
+            ev = (ev & ~MUSE_BTN_VOL_UP) | MUSE_BTN_TALK_PRESS | MUSE_BTN_TALK_RELEASE;
+        }
+        ev |= atomic_exchange(&s_touch_ev, 0);
+        if (ev & MUSE_BTN_VOL_UP) {
+            volume_key(+1);
+        }
+        if (ev & MUSE_BTN_VOL_DOWN) {
+            volume_key(-1);
+        }
         if (ev & (MUSE_BTN_TALK_PRESS | MUSE_BTN_TALK_RELEASE)) {
             ESP_LOGI(TAG, "talk key:%s%s", ev & MUSE_BTN_TALK_PRESS ? " press" : "",
                      ev & MUSE_BTN_TALK_RELEASE ? " release" : "");

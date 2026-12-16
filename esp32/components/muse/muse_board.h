@@ -41,6 +41,8 @@ extern "C" {
 #define MUSE_BTN_TALK_RELEASE (1u << 1)
 #define MUSE_BTN_AUX_PRESS    (1u << 2)
 #define MUSE_BTN_AUX_RELEASE  (1u << 3)
+#define MUSE_BTN_VOL_UP       (1u << 4)   /* boards with volume keys: a press */
+#define MUSE_BTN_VOL_DOWN     (1u << 5)
 
 /* Where a button's icon goes on screen: beside the button, inside the panel. */
 typedef struct {
