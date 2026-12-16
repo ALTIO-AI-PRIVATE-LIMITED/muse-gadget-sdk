@@ -211,7 +211,7 @@ static uint32_t advance_confirm_generation_locked(void) {
     if (s_confirm_timeout_task) {
         // The waiter owns no resources until it clears this handle under
         // the same lock after its delay.
-        vTaskDelete(s_confirm_timeout_task);
+        vTaskDeleteWithCaps(s_confirm_timeout_task);
         s_confirm_timeout_task = NULL;
     }
     return ++s_confirm_generation;
@@ -224,8 +224,10 @@ static BaseType_t start_confirm_timeout(TaskFunction_t task, const char *name,
     if (s_confirm_generation == generation
         && link_pairing_session_is_current(session_generation)) {
         s_confirm_session_generation = session_generation;
-        rc = xTaskCreate(task, name, 4096, (void *)(uintptr_t)generation, 4,
-                         &s_confirm_timeout_task);
+        // PSRAM stack: internal RAM is often too fragmented for 4 KB here,
+        // and then pairing failed with error_pairing_unavailable.
+        rc = xTaskCreateWithCaps(task, name, 4096, (void *)(uintptr_t)generation, 4,
+                                 &s_confirm_timeout_task, MALLOC_CAP_SPIRAM);
     }
     setup_window_lock_give();
     return rc;
@@ -654,7 +656,7 @@ static void shutdown_ble_task(void *arg) {
     ble_server_full_shutdown();
 #endif
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static bool complete_setup_and_stop_ble(const char *reason, uint32_t session_generation) {
@@ -1059,7 +1061,7 @@ static void vm_auth_refresh_task(void *arg) {
             ESP_LOGI(TAG, "skipping VM credential refresh; another operation is active");
             finish_vm_auth_refresh_task();
             stack_monitor_record(NULL);
-            vTaskDelete(NULL);
+            vTaskDeleteWithCaps(NULL);
             return;
         }
     }
@@ -1078,7 +1080,7 @@ static void vm_auth_refresh_task(void *arg) {
     }
     finish_vm_auth_refresh_task();
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void schedule_vm_auth_refresh(void) {
@@ -1098,7 +1100,7 @@ static void schedule_vm_auth_refresh(void) {
     s_last_vm_auth_refresh_attempt_us = now;
     auth_lock_give();
 
-    if (xTaskCreate(vm_auth_refresh_task, "vm_auth_rfsh", 8192, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreateWithCaps(vm_auth_refresh_task, "vm_auth_rfsh", 8192, NULL, 4, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         auth_lock_take();
         s_vm_auth_refresh_pending = false;
         auth_lock_give();
@@ -1282,7 +1284,7 @@ static void scan_refresh_task(void *arg) {
     }
     heap_snapshot("after wifi_scan");
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static bool schedule_scan_refresh(bool reply_requested, bool *joined) {
@@ -1300,8 +1302,11 @@ static bool schedule_scan_refresh(bool reply_requested, bool *joined) {
         return true;
     }
 
-    if (xTaskCreate(scan_refresh_task, "scan_rfsh", 4096, NULL, 4, NULL)
-        != pdPASS) {
+    // Stack in PSRAM: once BLE, Wi-Fi and the UI are up there is rarely a free
+    // 4 KB block of internal RAM left, and the scan then never ran. PSRAM
+    // stacks are safe here because code and rodata run from PSRAM (XIP).
+    if (xTaskCreateWithCaps(scan_refresh_task, "scan_rfsh", 4096, NULL, 4, NULL,
+                            MALLOC_CAP_SPIRAM) != pdPASS) {
         atomic_store_explicit(&s_scan_refresh_flags, 0, memory_order_release);
         ESP_LOGE(TAG, "failed to start wifi scan task");
         return false;
@@ -1511,7 +1516,7 @@ static void discover_task(void *arg) {
     if (args->params) cJSON_Delete(args->params);
     free(args);
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 #endif
 
@@ -1703,7 +1708,7 @@ static void ws_control_task(void *arg) {
     if (release_operation_gate) operation_gate_give();
     free_ws_control_args(args);
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static cJSON *queue_ws_control(ws_control_action_t action, char *url) {
@@ -1735,7 +1740,7 @@ static cJSON *queue_ws_control(ws_control_action_t action, char *url) {
         args->setup_credentials_cleared = true;
     }
 
-    if (xTaskCreate(ws_control_task, "ws_control", 8192, args, 4, NULL)
+    if (xTaskCreateWithCaps(ws_control_task, "ws_control", 8192, args, 4, NULL, MALLOC_CAP_SPIRAM)
         != pdPASS) {
         if (args->setup_credentials_cleared) {
             // Keep the gate reserved until reboot after verified deletion.
@@ -1909,7 +1914,7 @@ static cJSON *on_ws_command(
         args->session_generation = session_generation;
         strncpy(args->request_id, request_id, sizeof(args->request_id) - 1);
         args->params = params ? cJSON_Duplicate(params, 1) : NULL;
-        if (xTaskCreate(discover_task, "discover", 8192, args, 4, NULL)
+        if (xTaskCreateWithCaps(discover_task, "discover", 8192, args, 4, NULL, MALLOC_CAP_SPIRAM)
             != pdPASS) {
             if (args->params) cJSON_Delete(args->params);
             free(args);
@@ -1958,7 +1963,7 @@ static void confirm_timeout_task(void *arg) {
         ble_server_disconnect_pairing_session(session_generation);
     }
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void confirmed_idle_timeout_task(void *arg) {
@@ -2285,7 +2290,7 @@ static void hatch_vm_task(void *arg) {
     }
     xTaskNotifyGive(req->waiter);
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 bool app_hatch_vm_credentials(const char *want_vm, char *vm_id, size_t id_cap,
@@ -2295,7 +2300,7 @@ bool app_hatch_vm_credentials(const char *want_vm, char *vm_id, size_t id_cap,
         .vm_name = vm_name, .name_cap = name_cap,
         .waiter = xTaskGetCurrentTaskHandle(),
     };
-    if (xTaskCreate(hatch_vm_task, "muse_vm", 8192, &req, 4, NULL) != pdPASS) {
+    if (xTaskCreateWithCaps(hatch_vm_task, "muse_vm", 8192, &req, 4, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         return false;
     }
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -2328,11 +2333,11 @@ static void reset_setup_task(void *arg) {
     (void)arg;
     reset_setup_from_control("Muse menu reset");
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 void app_reset_setup_async(void) {
-    if (xTaskCreate(reset_setup_task, "muse_reset", 4096, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreateWithCaps(reset_setup_task, "muse_reset", 4096, NULL, 4, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         atomic_store_explicit(&s_setup_reset_pending, true, memory_order_release);
     }
 }
@@ -2345,7 +2350,7 @@ static void ws_unpaired_task(void *arg) {
     vTaskDelay(pdMS_TO_TICKS(300));
     reset_setup_from_control("server unpair (node.unpaired)");
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void on_ws_control_status(const char *status) {
@@ -2376,7 +2381,7 @@ static void on_ws_control_status(const char *status) {
     } else if (strcmp(status, "ws_unpaired") == 0) {
         strcpy(s_ui_ws, "down");
         ESP_LOGW(TAG, "server sent node.unpaired — clearing credentials and restarting");
-        if (xTaskCreate(ws_unpaired_task, "ws_unpair", 4096, NULL, 4, NULL)
+        if (xTaskCreateWithCaps(ws_unpaired_task, "ws_unpair", 4096, NULL, 4, NULL, MALLOC_CAP_SPIRAM)
             != pdPASS) {
             // This callback runs on the Noise control task. Resetting inline
             // would make noise_ctrl_disconnect() wait for its own task to exit.

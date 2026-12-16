@@ -32,6 +32,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -174,13 +176,13 @@ static void provision_task(void *arg) {
     secure_free_str(a->noise_host);
     free(a);
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void scan_task(void *arg) {
     if (s_cb.on_wifi_scan) s_cb.on_wifi_scan();
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 typedef struct {
@@ -218,20 +220,20 @@ static bool optional_ota_force(cJSON *root) {
 static void unpair_task(void *arg) {
     if (s_cb.on_unpair) s_cb.on_unpair();
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void device_info_task(void *arg) {
     if (s_cb.on_get_device_info) s_cb.on_get_device_info();
     atomic_store(&s_device_info_pending, false);
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void client_connected_task(void *arg) {
     if (s_cb.on_client_connected) s_cb.on_client_connected();
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void pairing_client_finished_task(void *arg) {
@@ -240,7 +242,7 @@ static void pairing_client_finished_task(void *arg) {
         s_cb.on_pairing_client_finished(generation);
     }
     stack_monitor_record(NULL);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void delayed_disconnect_task(void *arg) {
@@ -349,8 +351,8 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
         uint32_t generation = is_exact_client_finished(root)
             ? link_pairing_handle_client_finished() : 0;
         if (generation) {
-            if (xTaskCreate(pairing_client_finished_task, "pair_confirm", 4096,
-                            (void *)(uintptr_t)generation, 5, NULL) != pdPASS) {
+            if (xTaskCreateWithCaps(pairing_client_finished_task, "pair_confirm", 4096,
+                            (void *)(uintptr_t)generation, 5, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
                 ESP_LOGE(TAG, "failed to dispatch pairing-confirm callback");
                 ble_server_send_pairing_status("error_pairing_unavailable", generation);
                 ble_server_disconnect_pairing_session(generation);
@@ -364,7 +366,7 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
                && !link_pairing_session_confirmed()) {
         ble_server_send_status("error_pairing_confirm_required");
     } else if (decrypted && strcmp(act, "wifi_scan") == 0) {
-        xTaskCreate(scan_task, "scan", 4096, NULL, 5, NULL);
+        xTaskCreateWithCaps(scan_task, "scan", 4096, NULL, 5, NULL, MALLOC_CAP_SPIRAM);
     } else if (decrypted && strcmp(act, "device.ota") == 0) {
         {
             cJSON *u = cJSON_GetObjectItem(root, "url");
@@ -391,7 +393,7 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
             }
         }
     } else if (decrypted && strcmp(act, "unpair") == 0) {
-        xTaskCreate(unpair_task, "unpair", 4096, NULL, 5, NULL);
+        xTaskCreateWithCaps(unpair_task, "unpair", 4096, NULL, 5, NULL, MALLOC_CAP_SPIRAM);
     } else if (decrypted && strcmp(act, "provision_v2") != 0) {
         ble_server_send_status("error_unknown_action");
     } else if (decrypted && strcmp(act, "provision_v2") == 0) {
@@ -457,7 +459,7 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
             // stack during TLS handshake than v5's 3.x (~2 KB more peak).
             a->session_generation = link_pairing_mark_provisioning_active();
             if (a->session_generation == 0
-                || xTaskCreate(provision_task, "prov", 8192, a, 5, NULL) != pdPASS) {
+                || xTaskCreateWithCaps(provision_task, "prov", 8192, a, 5, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
                 uint32_t generation = a->session_generation;
                 secure_free_str(a->ssid);
                 secure_free_str(a->password);
@@ -475,7 +477,7 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
         }
     } else if (strcmp(act, "get_device_info") == 0) {
         if (!atomic_exchange(&s_device_info_pending, true)) {
-            if (xTaskCreate(device_info_task, "devinfo", 4096, NULL, 5, NULL) != pdPASS) {
+            if (xTaskCreateWithCaps(device_info_task, "devinfo", 4096, NULL, 5, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
                 atomic_store(&s_device_info_pending, false);
                 ble_server_send_status("error_operation_in_progress");
             }
@@ -831,7 +833,7 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
                 s_subscribed = event->subscribe.cur_notify;
                 ESP_LOGI(TAG, "subscribe notify=%d", s_subscribed);
                 if (s_subscribed) {
-                    xTaskCreate(client_connected_task, "ble_conn", 4096, NULL, 5, NULL);
+                    xTaskCreateWithCaps(client_connected_task, "ble_conn", 4096, NULL, 5, NULL, MALLOC_CAP_SPIRAM);
                 }
             }
             break;
