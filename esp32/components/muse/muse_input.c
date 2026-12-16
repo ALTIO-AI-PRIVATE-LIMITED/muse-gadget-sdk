@@ -667,6 +667,10 @@ static void serial_task(void *arg)
         } else if (c == 'a' || c == 's') {
             muse_state_poke();
             muse_menu_key(c == 'a' ? MUSE_MENU_DOWN : MUSE_MENU_SELECT);
+        } else if (c == 'g') {
+            muse_ui_bench_flip_page();
+        } else if (c == 'o') {
+            muse_ui_bench_next_settings();
         } else if (c == 'p') {
             muse_ui_request_snapshot();
         } else if (c == 'z' || c == 'w') {

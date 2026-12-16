@@ -52,3 +52,5 @@ void muse_ui_camera_hint(bool visible);
 
 /* Bench testing, from any task: streams the screen over USB serial. */
 void muse_ui_request_snapshot(void);
+void muse_ui_bench_flip_page(void);   /* serial key g */
+void muse_ui_bench_next_settings(void);   /* serial key o */

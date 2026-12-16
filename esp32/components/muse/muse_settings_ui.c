@@ -223,7 +223,7 @@ static lv_obj_t *page(lv_obj_t *tile, const char *title, bool back, lv_obj_t **l
     lv_obj_align(list, LV_ALIGN_TOP_MID, 0, top);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(list, 10, 0);
+    lv_obj_set_style_pad_row(list, short_screen() ? 6 : 10, 0);
     lv_obj_set_style_pad_bottom(list, 110, 0);   /* lets the last row scroll up out of the bottom curve */
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
@@ -235,8 +235,10 @@ static lv_obj_t *card(lv_obj_t *list, bool clickable)
 {
     lv_obj_t *c = clickable ? lv_button_create(list) : lv_obj_create(list);
     lv_obj_remove_style_all(c);
-    lv_obj_set_size(c, lv_pct(100), ROW_H);
-    lv_obj_set_style_radius(c, 18, 0);
+    /* A short screen (CGotchi 296x240) fits three slimmer rows above the page
+     * dots, with the fourth peeking out to show the list scrolls. */
+    lv_obj_set_size(c, lv_pct(100), short_screen() ? 46 : ROW_H);
+    lv_obj_set_style_radius(c, short_screen() ? 12 : 18, 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(c, lv_color_hex(COLOR_CARD), 0);
     lv_obj_set_style_bg_color(c, lv_color_hex(COLOR_CARD_PRESSED), LV_STATE_PRESSED);
@@ -259,10 +261,13 @@ static lv_obj_t *row(lv_obj_t *list, const char *icon, const char *text, lv_obj_
     lv_obj_t *t = label(c, &lv_font_montserrat_20, COLOR_TEXT, text);
     lv_obj_set_flex_grow(t, 1);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    /* One line each: dots cut a long name off instead of wrapping it out of the row. */
+    lv_obj_set_height(t, lv_font_get_line_height(&lv_font_montserrat_20));
     if (value_out) {
         lv_obj_t *v = label(c, &lv_font_montserrat_16, COLOR_DIM, "");
         lv_obj_set_style_max_width(v, 130, 0);
         lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(v, lv_font_get_line_height(&lv_font_montserrat_16));
         *value_out = v;
     }
     lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, user);
@@ -1250,8 +1255,14 @@ static void build_power_page(lv_obj_t *tile)
     button(list, LV_SYMBOL_POWER "  Power off", COLOR_DANGER, on_power_off, NULL);
     button(list, "Cancel", COLOR_TEXT, on_back, NULL);
     char text[128];
+#ifdef CONFIG_MUSE_BOARD_CHEEKO_GOTCHI
+    /* The CGotchi wakes from power off on its middle button, not the talk key. */
+    snprintf(text, sizeof(text), "Press the %s button to turn it back on. A short press of it just turns the screen off.",
+             muse_board->aux_button);
+#else
     snprintf(text, sizeof(text), "Press the %s button to turn it back on. To just turn the screen off, press the %s button.",
              muse_board->talk_button, muse_board->aux_button);
+#endif
     note(list, text);
 }
 
@@ -1264,6 +1275,25 @@ static const page_t SOUND = { &s_sound, build_sound_page };
 static const page_t SLEEP = { &s_sleep, build_sleep_page };
 static const page_t BATTERY = { &s_battery, build_battery_page };
 static const page_t POWER = { &s_power, build_power_page };
+
+/* Bench: open the settings pages one after another (serial key o), so each
+ * can be screenshotted; after the last, back to the list. Runs in the UI task. */
+void muse_settings_ui_bench_next(void)
+{
+    static const page_t *const order[] = { &WIFI, &HATCH, &BLE, &SOUND, &SLEEP, &BATTERY, &POWER };
+    static int i;
+    if (i == (int)(sizeof(order) / sizeof(order[0]))) {
+        i = 0;
+        show(s_home);
+        return;
+    }
+    const page_t *page = order[i++];
+    if (!*page->obj) {
+        page->build(s_tile);
+    }
+    show(*page->obj);
+    muse_settings_ui_tick(true);
+}
 
 static void build_home(lv_obj_t *tile)
 {

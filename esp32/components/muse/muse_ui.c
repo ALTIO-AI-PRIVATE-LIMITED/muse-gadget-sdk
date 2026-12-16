@@ -514,22 +514,55 @@ static void on_speaker_event(lv_event_t *e)
     }
 }
 
-/* Touch and hold the face to talk, release to send (boards whose keys are
- * volume keys). A hold rather than a press, so a swipe to settings doesn't. */
+/* Touch and hold the home screen to talk, release to send (boards whose keys
+ * are volume keys). Watched on the input device, since the avatar and other
+ * children take the touch before the face would see it. A hold rather than a
+ * press, so a swipe to settings doesn't start a recording. */
+#define TOUCH_TALK_HOLD_MS 350
 static bool s_touch_talking;
+static lv_timer_t *s_touch_timer;
+static lv_point_t s_touch_start;
 
-static void on_face_talk(lv_event_t *e)
+static void touch_talk_check(lv_timer_t *t)
+{
+    (void)t;
+    lv_timer_pause(s_touch_timer);
+    if (!s_indev || lv_indev_get_state(s_indev) != LV_INDEV_STATE_PRESSED) {
+        return;
+    }
+    lv_point_t p;
+    lv_indev_get_point(s_indev, &p);
+    int moved = LV_ABS(p.x - s_touch_start.x) + LV_ABS(p.y - s_touch_start.y);
+    bool home = lv_tileview_get_tile_active(s_tv) == s_face;
+    bool menu = muse_menu_is_open();
+    if (moved > 30 || !home || menu) {
+        ESP_LOGI(TAG, "touch hold ignored: moved %d home %d menu %d", moved, home, menu);
+        return;
+    }
+    ESP_LOGI(TAG, "touch hold: talk");
+    s_touch_talking = true;
+    muse_input_touch_talk(true);
+}
+
+static void on_touch_talk(lv_event_t *e)
 {
     switch (lv_event_get_code(e)) {
-    case LV_EVENT_LONG_PRESSED:
-        if (lv_tileview_get_tile_active(s_tv) == s_face && !muse_menu_is_open()) {
-            s_touch_talking = true;
-            muse_input_touch_talk(true);
+    case LV_EVENT_PRESSED:
+        lv_indev_get_point(s_indev, &s_touch_start);
+        if (!s_touch_timer) {
+            s_touch_timer = lv_timer_create(touch_talk_check, TOUCH_TALK_HOLD_MS, NULL);
         }
+        lv_timer_set_period(s_touch_timer, TOUCH_TALK_HOLD_MS);
+        lv_timer_reset(s_touch_timer);
+        lv_timer_resume(s_touch_timer);
         break;
     case LV_EVENT_RELEASED:
     case LV_EVENT_PRESS_LOST:
+        if (s_touch_timer) {
+            lv_timer_pause(s_touch_timer);
+        }
         if (s_touch_talking) {
+            ESP_LOGI(TAG, "touch release: send");
             s_touch_talking = false;
             muse_input_touch_talk(false);
         }
@@ -812,11 +845,6 @@ static void build_screen(void)
         /* It never scrolls, but LVGL would size its scrollbars from all its
          * children every time it draws any part of it. */
         lv_obj_set_scrollbar_mode(s_face, LV_SCROLLBAR_MODE_OFF);
-#ifdef CONFIG_MUSE_BOARD_CHEEKO_GOTCHI
-        lv_obj_add_event_cb(s_face, on_face_talk, LV_EVENT_LONG_PRESSED, NULL);
-        lv_obj_add_event_cb(s_face, on_face_talk, LV_EVENT_RELEASED, NULL);
-        lv_obj_add_event_cb(s_face, on_face_talk, LV_EVENT_PRESS_LOST, NULL);
-#endif
         s_settings = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_LEFT);
         face = s_face;
     }
@@ -878,7 +906,13 @@ static void build_screen(void)
     lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(status, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(status, s_small ? 4 : 8, 0);
-    lv_obj_align(status, LV_ALIGN_TOP_MID, 0, s_small ? 1 : 20 + s_dy);
+    if (muse_board->aux_hint.align == LV_ALIGN_TOP_MID) {
+        /* The middle key's icon is already top centre (CGotchi): keep the
+         * status to the left so the two don't draw over each other. */
+        lv_obj_align(status, LV_ALIGN_TOP_LEFT, 8, 6);
+    } else {
+        lv_obj_align(status, LV_ALIGN_TOP_MID, 0, s_small ? 1 : 20 + s_dy);
+    }
     s_wifi_icon = make_label(status, &lv_font_montserrat_14, COLOR_DIM);
     s_ble_icon = make_label(status, &lv_font_montserrat_14, COLOR_DIM);
     s_power_lbl = make_label(status, &lv_font_unscii_8, COLOR_DIM);
@@ -1100,6 +1134,13 @@ static void build_overlays(void)
 
     if (s_indev) {
         lv_indev_add_event_cb(s_indev, on_any_press, LV_EVENT_PRESSED, NULL);
+#ifdef CONFIG_MUSE_BOARD_CHEEKO_GOTCHI
+        if (s_tv) {
+            lv_indev_add_event_cb(s_indev, on_touch_talk, LV_EVENT_PRESSED, NULL);
+            lv_indev_add_event_cb(s_indev, on_touch_talk, LV_EVENT_RELEASED, NULL);
+            lv_indev_add_event_cb(s_indev, on_touch_talk, LV_EVENT_PRESS_LOST, NULL);
+        }
+#endif
     }
 }
 
@@ -1190,7 +1231,8 @@ static void update_chrome(float now)
         if (shown != s_shown_page) {
             for (int i = 0; i < 2; i++) {
                 lv_obj_set_style_bg_color(s_dots[i], lv_color_hex(i == page ? COLOR_ACCENT : COLOR_DOT_OFF), 0);
-                lv_obj_set_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN, page && subpage);
+                /* A short screen's settings list runs under the dots. */
+                lv_obj_set_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN, page && (subpage || s_small));
             }
             s_shown_page = shown;
         }
@@ -1463,8 +1505,34 @@ void muse_ui_request_snapshot(void)
     s_snapshot = true;
 }
 
+/* Bench: flip between the face and settings tiles from the serial console. */
+static volatile bool s_flip_page, s_next_settings;
+void muse_ui_bench_flip_page(void)
+{
+    s_flip_page = true;
+}
+void muse_ui_bench_next_settings(void)
+{
+    s_next_settings = true;
+}
+
 static void frame_tick(lv_timer_t *timer)
 {
+    if (s_flip_page) {
+        s_flip_page = false;
+        ESP_LOGI(TAG, "bench: flip page (tv %p)", (void *)s_tv);
+        if (s_tv) {
+            lv_tileview_set_tile(s_tv, lv_tileview_get_tile_active(s_tv) == s_face ? s_settings : s_face,
+                                 LV_ANIM_OFF);
+        }
+    }
+    if (s_next_settings) {
+        s_next_settings = false;
+        if (s_tv && s_settings) {
+            lv_tileview_set_tile(s_tv, s_settings, LV_ANIM_OFF);
+            muse_settings_ui_bench_next();
+        }
+    }
     if (s_snapshot) {
         s_snapshot = false;
         send_snapshot();

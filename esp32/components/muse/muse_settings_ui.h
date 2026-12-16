@@ -30,6 +30,7 @@ void muse_settings_ui_build(lv_obj_t *tile);
 
 /* Call periodically from the LVGL task; `visible` = settings tile is showing. */
 void muse_settings_ui_tick(bool visible);
+void muse_settings_ui_bench_next(void);   /* serial key o */
 
 /* True when a sub-page is open (the tileview must not steal horizontal swipes). */
 bool muse_settings_ui_in_subpage(void);
